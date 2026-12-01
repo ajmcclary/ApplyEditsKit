@@ -87,7 +87,7 @@ public struct ApplyEditsResult: Equatable, Sendable {
 }
 
 public extension ApplyEditsResult {
-	public func toolCardLineStats() -> ApplyEditsLineStats? {
+	func toolCardLineStats() -> ApplyEditsLineStats? {
 		guard !diffChunks.isEmpty else { return nil }
 		var addedLines = 0
 		var deletedLines = 0
@@ -109,7 +109,7 @@ public extension ApplyEditsResult {
 	/// UI-safe unified diff source:
 	/// - Prefer explicit verbose diff when present.
 	/// - Otherwise synthesize from applied diff chunks for tool-card rendering.
-	public func unifiedDiffForToolCard(filePath: String) -> String? {
+	func unifiedDiffForToolCard(filePath: String) -> String? {
 		if let toolCardUnifiedDiff, !toolCardUnifiedDiff.isEmpty {
 			return toolCardUnifiedDiff
 		}

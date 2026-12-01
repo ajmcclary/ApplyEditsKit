@@ -4,7 +4,7 @@ import Foundation
 public extension Array {
 	// Splits array into consecutive windows of at most `size`.
 	// Returns [] when size <= 0, per tests.
-	public func chunked(into size: Int) -> [[Element]] {
+	func chunked(into size: Int) -> [[Element]] {
 		guard size > 0 else { return [] }
 		var result: [[Element]] = []
 		result.reserveCapacity((count + size - 1) / size)
@@ -21,7 +21,7 @@ public extension Array {
 public extension Array where Element: Hashable {
 	/// Removes duplicate elements while preserving the first occurrence order.
 	/// Operates in-place and runs in O(n).
-	public mutating func removeDuplicatesInPlace() {
+	mutating func removeDuplicatesInPlace() {
 		var seen = Set<Element>()
 		var write = 0
 		for read in 0..<self.count {

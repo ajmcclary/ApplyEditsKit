@@ -10,14 +10,14 @@ import Darwin
 import ApplyEditsCSupport
 
 public extension String {
-	public func similarity(to other: String) -> Double {
+	func similarity(to other: String) -> Double {
 		return similarityFast(to: other)
 	}
 	
 	/// Fast similarity calculation using hybrid approach
 	/// - For strings ≤ 64 chars: optimized Levenshtein with single row
 	/// - For longer strings: Dice coefficient (linear time, allocation-free)
-	public func similarityFast(to other: String) -> Double {
+	func similarityFast(to other: String) -> Double {
 		return self.withCString { aPtr in
 			other.withCString { bPtr in
 				repo_similarity_score(aPtr, bPtr)
@@ -25,7 +25,7 @@ public extension String {
 		}
 	}
 	
-	public func isSimilar(to other: String, threshold: Double) -> Bool {
+	func isSimilar(to other: String, threshold: Double) -> Bool {
 		let trimmedSelf = self.trimmingCharacters(in: .whitespacesAndNewlines)
 		let trimmedOther = other.trimmingCharacters(in: .whitespacesAndNewlines)
 		
@@ -48,7 +48,7 @@ public extension String {
 		return trimmedSelf.similarityFast(to: trimmedOther) >= threshold
 	}
 	
-	public func longestCommonSubsequence(with other: String) -> String {
+	func longestCommonSubsequence(with other: String) -> String {
 		return self.withCString { aPtr in
 			other.withCString { bPtr in
 				guard let cRes = repo_longest_common_subsequence(aPtr, bPtr) else {
@@ -69,7 +69,7 @@ public extension String {
 	
 	/// Public, full-distance call (preserves previous API surface).
 	/// Falls back to the optimized core without a cap.
-	public func levenshteinDistance(to other: String) -> Int {
+	func levenshteinDistance(to other: String) -> Int {
 		return self.withCString { aPtr in
 			other.withCString { bPtr in
 				Int(repo_levenshtein_distance(aPtr, bPtr, -1))
@@ -79,7 +79,7 @@ public extension String {
 	
 	/// Public capped-distance overload. Returns `maxAllowedDistance + 1` when the true
 	/// edit distance is guaranteed to exceed the supplied cap (useful for fast threshold checks).
-	public func levenshteinDistance(to other: String, maxAllowedDistance: Int) -> Int {
+	func levenshteinDistance(to other: String, maxAllowedDistance: Int) -> Int {
 		return self.withCString { aPtr in
 			other.withCString { bPtr in
 				Int(repo_levenshtein_distance(aPtr, bPtr, Int32(maxAllowedDistance)))
@@ -88,7 +88,7 @@ public extension String {
 	}
 	
 	
-	public func splitIntoLines(usesSpaces: Bool, indentSize: Int) -> [String] {
+	func splitIntoLines(usesSpaces: Bool, indentSize: Int) -> [String] {
 		let (lines, _) = String.splitContentPreservingLineEndings(self)
 		return lines.map { line in
 			// Since we assume spaces, use encodeIndentationAsSpaces
@@ -103,7 +103,7 @@ public extension String {
 	/// Implemented in Swift over UTF-8 bytes rather than through the
 	/// NUL-terminated C helper, which stopped at the first `\0` and silently
 	/// dropped the rest of the content.
-	public static func splitContentPreservingLineEndings(_ content: String) -> ([String], String) {
+	static func splitContentPreservingLineEndings(_ content: String) -> ([String], String) {
 		let bytes = content.utf8
 		var lines: [String] = []
 		var unixCount = 0
@@ -152,7 +152,7 @@ public extension String {
 		return (lines, ending)
 	}
 	
-	public static func encodeIndentationAsTabs(_ line: String) -> String {
+	static func encodeIndentationAsTabs(_ line: String) -> String {
 		// Separate the leading whitespace from the rest of the line
 		let indentation = line.prefix { $0.isWhitespace }
 		let contentStart = line.index(line.startIndex, offsetBy: indentation.count)
@@ -176,7 +176,7 @@ public extension String {
 		}
 	}
 	
-	public static func encodeIndentation(_ line: String, fallbackIndentationType: String = "s") -> String {
+	static func encodeIndentation(_ line: String, fallbackIndentationType: String = "s") -> String {
 		let trimmed = line.trimmingCharacters(in: .whitespaces)
 		let indentation = line.prefix(while: { $0.isWhitespace })
 		
@@ -213,7 +213,7 @@ public extension String {
 	/// Examples:
 	///   "    foo" encoded as tabs becomes "<t1>foo"
 	///   "\tbar" encoded as spaces becomes "<s4>bar"
-	public static func encodeIndentationWithConversion(_ line: String, desiredIndentationType: String = "s") -> String {
+	static func encodeIndentationWithConversion(_ line: String, desiredIndentationType: String = "s") -> String {
 		// Get the content without leading/trailing whitespace.
 		let trimmed = line.trimmingCharacters(in: .whitespaces)
 		// Capture the leading whitespace.
@@ -279,13 +279,13 @@ public extension String {
 		}
 	}
 	
-	public static func encodeIndentationAsSpacesPreservingLineEndings(_ text: String) -> String {
+	static func encodeIndentationAsSpacesPreservingLineEndings(_ text: String) -> String {
 		let (lines, lineEnding) = String.splitContentPreservingLineEndings(text)
 		let encodedLines = lines.map { String.encodeIndentationAsSpaces($0) }
 		return encodedLines.joined(separator: lineEnding)
 	}
 	
-	public static func encodeIndentationAsSpaces(_ line: String) -> String {
+	static func encodeIndentationAsSpaces(_ line: String) -> String {
 		// Split leading whitespace and remainder
 		return line.withCString { cLine in
 			guard let raw = repo_encode_indentation(cLine, CChar(115)) else {
@@ -296,7 +296,7 @@ public extension String {
 		}
 	}
 	
-	public static func decodeIndentation(_ encodedLine: String) -> String {
+	static func decodeIndentation(_ encodedLine: String) -> String {
 		if encodedLine.utf8.contains(0) {
 			// The C helper is NUL-terminated and would cut the line at the NUL.
 			return decodeIndentationInSwift(encodedLine)
@@ -326,7 +326,7 @@ public extension String {
 		return String(repeating: unit, count: count) + encodedLine[encodedLine.index(after: close)...]
 	}
 
-	public static func decodeIndentationPreservingAllLineEndings(_ content: String) -> String {
+	static func decodeIndentationPreservingAllLineEndings(_ content: String) -> String {
 		let linesWithEndings = splitContentPreservingAllLineEndings(content)
 		let decoded: [String] = linesWithEndings.map { pair in
 			let decodedLine = decodeIndentation(pair.line)
@@ -335,7 +335,7 @@ public extension String {
 		return decoded.joined()
 	}
 	
-	public static func trimCommonLeadingWhitespacePreservingLineEndings(_ content: String) -> String {
+	static func trimCommonLeadingWhitespacePreservingLineEndings(_ content: String) -> String {
 		return content.withCString { ptr in
 			guard let raw = repo_trim_common_leading_whitespace_preserving_endings(ptr) else {
 				return content
@@ -347,7 +347,7 @@ public extension String {
 	
 	/// Extracts the indentation type and count from an encoded indentation string.
 	/// For example, given "<t4>some code", it returns ("t", 4).
-	public static func getIndentationEncoding(from encodedLine: String) -> (type: String, count: Int) {
+	static func getIndentationEncoding(from encodedLine: String) -> (type: String, count: Int) {
 		// Split the line at the first ">" to isolate the encoding tag.
 		let parts = encodedLine.split(separator: ">", maxSplits: 1)
 		guard let tag = parts.first, tag.count >= 2 else {
@@ -367,7 +367,7 @@ public extension String {
 	
 	/// Given an array of encoded lines, returns the indentation type and size
 	/// from the first non-empty decoded line. If none found, defaults to spaces (size 4).
-	public static func detectIndentationTypeFromEncodedLines(_ lines: [String]) -> (type: String, size: Int) {
+	static func detectIndentationTypeFromEncodedLines(_ lines: [String]) -> (type: String, size: Int) {
 		for line in lines {
 			let decoded = String.decodeIndentation(line)
 			if !decoded.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -378,7 +378,7 @@ public extension String {
 		return ("s", 4)
 	}
 	
-	public static func splitContentPreservingAllLineEndings(_ content: String) -> [(line: String, ending: String)] {
+	static func splitContentPreservingAllLineEndings(_ content: String) -> [(line: String, ending: String)] {
 		guard !content.isEmpty else { return [] }
 		
 		var result: [(String, String)] = []
@@ -421,7 +421,7 @@ public extension String {
 		return result
 	}
 	
-	public static func removeIndentationTag(_ encodedLine: String) -> String {
+	static func removeIndentationTag(_ encodedLine: String) -> String {
 		// Only split if there’s an actual '>' in the first few characters
 		guard encodedLine.hasPrefix("<s") || encodedLine.hasPrefix("<t"),
 				let closeIndex = encodedLine.firstIndex(of: ">") else {
@@ -433,7 +433,7 @@ public extension String {
 		return String(encodedLine[nextIndex...])
 	}
 	
-	public static func detectIndentationTypeFromLines(_ lines: [String]) -> (type: String, size: Int) {
+	static func detectIndentationTypeFromLines(_ lines: [String]) -> (type: String, size: Int) {
 		var tabCount = 0
 		var spaceCount = 0
 		var spaceSizes: [Int] = []
@@ -479,12 +479,12 @@ public extension String {
 		}
 	}
 	
-	public static func detectIndentationType(_ content: String) -> (type: String, size: Int) {
+	static func detectIndentationType(_ content: String) -> (type: String, size: Int) {
 		let (lines, _) = splitContentPreservingLineEndings(content)
 		return detectIndentationTypeFromLines(lines)
 	}
 	
-	public func ranges(of substring: String, options: String.CompareOptions = []) -> [Range<Index>] {
+	func ranges(of substring: String, options: String.CompareOptions = []) -> [Range<Index>] {
 		var ranges: [Range<Index>] = []
 		var startIndex = self.startIndex
 		
@@ -497,7 +497,7 @@ public extension String {
 		return ranges
 	}
 	
-	public func escapedString() -> String {
+	func escapedString() -> String {
 		return self.withCString { ptr in
 			guard let raw = repo_escape_string(ptr) else { return self }
 			defer { free(raw) }
@@ -505,7 +505,7 @@ public extension String {
 		}
 	}
 	
-	public func unescaped() -> String {
+	func unescaped() -> String {
 		return self.withCString { ptr in
 			guard let raw = repo_unescape_string(ptr) else { return self }
 			defer { free(raw) }
@@ -516,7 +516,7 @@ public extension String {
 	// Static regex for indentation level extraction
 	private static let indentationLevelRegex = try! NSRegularExpression(pattern: "^<([st])(\\d+)>")
 	
-	public static func getIndentationLevel(from line: String) -> Int {
+	static func getIndentationLevel(from line: String) -> Int {
 		guard let match = indentationLevelRegex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
 				let countRange = Range(match.range(at: 2), in: line) else {
 			return 0
@@ -528,7 +528,7 @@ public extension String {
 	private static let indentationDeltaRegex = try! NSRegularExpression(pattern: "^<([st])(\\d+)>(.*)$")
 	
 	/// Apply a delta to the indentation level of a line. If no tag is found, assume `<s0>`.
-	public static func applyIndentationDelta(to line: String, delta: Int) -> String {
+	static func applyIndentationDelta(to line: String, delta: Int) -> String {
 		guard let match = indentationDeltaRegex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) else {
 			let newIndent = Swift.max(0, delta)
 			return "<s\(newIndent)>\(line)"
@@ -548,7 +548,7 @@ public extension String {
 	/// and returns the mode of (targetIndent - sourceIndent).
 	///
 	/// If either line is empty (or effectively empty) we skip it.
-	public static func computeIndentationDeltaForBlocks(_ source: [String], _ target: [String]) -> Int {
+	static func computeIndentationDeltaForBlocks(_ source: [String], _ target: [String]) -> Int {
 		guard !source.isEmpty, !target.isEmpty else { return 0 }
 		
 		var deltas: [Int: Int] = [:]
@@ -579,14 +579,14 @@ public extension String {
 	/// Applies the given indentation delta to each line in the block,
 	/// preserving the same tag type (<s or <t>) as found in the line.
 	/// If no tag is found, defaults to `<s0>` style plus delta (or zero if negative).
-	public static func applyIndentationDeltaToBlock(_ lines: [String], _ delta: Int) -> [String] {
+	static func applyIndentationDeltaToBlock(_ lines: [String], _ delta: Int) -> [String] {
 		return lines.map { line in
 			return String.applyIndentationDelta(to: line, delta: delta)
 		}
 	}
 	
 	/// If snippet uses tabs and file uses spaces (or vice versa), convert.
-	public static func matchIndentation(_ line: String, snippetIndentType: String, fileIndentType: String) -> String {
+	static func matchIndentation(_ line: String, snippetIndentType: String, fileIndentType: String) -> String {
 		if snippetIndentType == "t" && fileIndentType == "s" {
 			return String.convertTabsToSpaces(line)
 		} else if snippetIndentType == "s" && fileIndentType == "t" {
@@ -596,7 +596,7 @@ public extension String {
 	}
 	
 	/// Convert a line containing tabs to the same line with spaces (4 spaces per tab).
-	public static func convertTabsToSpaces(_ line: String) -> String {
+	static func convertTabsToSpaces(_ line: String) -> String {
 		// Decode existing indentation tags (e.g. <t4>, <s8>) so we get actual tabs/spaces in the string
 		let decoded = String.decodeIndentation(line)
 		// Replace all tab characters with 4 spaces
@@ -606,7 +606,7 @@ public extension String {
 	}
 	
 	/// Convert a line containing spaces (groups of 4) to the same line with tabs (1 tab per 4 spaces).
-	public static func convertSpacesToTabs(_ line: String) -> String {
+	static func convertSpacesToTabs(_ line: String) -> String {
 		let decoded = String.decodeIndentation(line)
 		let fourSpaces = String(repeating: " ", count: 4)
 		let replaced = decoded.replacingOccurrences(of: fourSpaces, with: "\t")
@@ -619,7 +619,7 @@ public extension String {
 	///
 	/// If `snippet` has only one line, we apply a single uniform delta to all lines
 	/// by making `blockDelta` = `topLineDelta`.
-	public static func computeTwoStageIndentationDelta(
+	static func computeTwoStageIndentationDelta(
 		source: [String],
 		snippet: [String]
 	) -> (topLineDelta: Int, blockDelta: Int) {
@@ -656,7 +656,7 @@ public extension String {
 	///  - `blockDelta` to lines [1..N]
 	/// If during application we detect that lines with different original indentation
 	/// have collapsed to the same indentation, we short-circuit and skip all adjustment.
-	public static func applyTwoStageIndentationDeltaToBlock(
+	static func applyTwoStageIndentationDeltaToBlock(
 		_ lines: [String],
 		topLineDelta: Int,
 		blockDelta: Int
@@ -748,7 +748,7 @@ public extension String {
 		but the `transformed` snippet has only 1 or fewer.
 		This indicates that the transform effectively flattened multi-level indentation.
 		*/
-	public static func snippetCollapsedMultiLevels(
+	static func snippetCollapsedMultiLevels(
 		original: [String],
 		transformed: [String]
 	) -> Bool {
@@ -771,7 +771,7 @@ public extension String {
 	///  4) Fuzzy similarity using `String.similarity(to:)` with a tight threshold (e.g., 0.9)
 	///
 	/// Returns nil if nothing meets that threshold.
-	public static func findClosestPath(_ requested: String, among allowed: [String]) -> String? {
+	static func findClosestPath(_ requested: String, among allowed: [String]) -> String? {
 		// 1) Direct exact match
 		if allowed.contains(requested) {
 			return requested
@@ -858,7 +858,7 @@ public extension String {
 	}
 	
 	/// Decodes common HTML entities like <, >, &, etc.
-	public func decodingHTMLEntities() -> String {
+	func decodingHTMLEntities() -> String {
 		return self.withCString { ptr in
 			guard let raw = repo_decode_html_entities(ptr) else { return self }
 			defer { free(raw) }
@@ -898,11 +898,11 @@ public extension String {
 	}
 	*/
 	
-	public func diceCoefficient(against other: String) -> Double {
+	func diceCoefficient(against other: String) -> Double {
 		diceCoefficientFast(self, other)
 	}
 	
-	public func isFuzzyMatch(to other: String, threshold: Double = 0.65) -> Bool {
+	func isFuzzyMatch(to other: String, threshold: Double = 0.65) -> Bool {
 		if self.range(of: other, options: .caseInsensitive) != nil { return true }
 		if abs(self.count - other.count) > 6 { return false }
 		return diceCoefficientFast(self, other) >= threshold
@@ -911,7 +911,7 @@ public extension String {
 	// MARK: – Allocation‑free Dice coefficient ------------------------------------
 	
 	@inline(__always)
-	public func diceCoefficientFast(_ a: String, _ b: String) -> Double {
+	func diceCoefficientFast(_ a: String, _ b: String) -> Double {
 		return a.withCString { aPtr in
 			b.withCString { bPtr in
 				repo_dice_coefficient(aPtr, bPtr)
@@ -925,7 +925,7 @@ public extension String {
 	/// This keeps the algorithm deterministic while avoiding the cost of
 	/// `NSRegularExpression` – it's a straightforward linear scan.
 	@inline(__always)
-	public func condensingWhitespace() -> String {
+	func condensingWhitespace() -> String {
 		return self.withCString { ptr in
 			guard let raw = repo_condense_whitespace(ptr) else { return self }
 			defer { free(raw) }
@@ -935,7 +935,7 @@ public extension String {
 	
 	/// 64‑bit FNV‑1a (mirrors the helper in DiffGenerationUtility)
 	@inline(__always)
-	public func fnv1a64() -> UInt64 {
+	func fnv1a64() -> UInt64 {
 		return self.withCString { ptr in
 			repo_fnv1a64(ptr)
 		}
@@ -943,7 +943,7 @@ public extension String {
 	
 	/// Fuzzy space matching - spaces in pattern match any amount of whitespace in text
 	@inline(__always)
-	public func fuzzySpaceMatch(_ text: String, caseInsensitive: Bool = false) -> Bool {
+	func fuzzySpaceMatch(_ text: String, caseInsensitive: Bool = false) -> Bool {
 		return self.withCString { patternPtr in
 			text.withCString { textPtr in
 				repo_fuzzy_space_match(patternPtr, textPtr, caseInsensitive ? 1 : 0) != 0
@@ -953,7 +953,7 @@ public extension String {
 	
 	/// Generates a canonical key for string comparison
 	@inline(__always)
-	public static func canonicalKey(_ raw: String) -> String? {
+	static func canonicalKey(_ raw: String) -> String? {
 		return raw.withCString { ptr in
 			guard let result = repo_canonical_key(ptr) else { return nil }
 			defer { free(result) }
@@ -963,7 +963,7 @@ public extension String {
 	
 	/// Finds the best dice coefficient match among candidates
 	@inline(__always)
-	public static func bulkDiceBestMatch(pattern: String, candidates: [String], threshold: Double) -> (index: Int, score: Double)? {
+	static func bulkDiceBestMatch(pattern: String, candidates: [String], threshold: Double) -> (index: Int, score: Double)? {
 		guard !candidates.isEmpty else { return nil }
 		
 		// For now, use a simple approach that keeps strings alive
@@ -999,7 +999,7 @@ public extension String {
 	///   "<s0>\\t\\tfoo"  → "<s8>foo"    (4-space tab stop)
 	///   "<t1>\\tbar"     → "<t2>bar"
 	///   "<s4>\\u0009baz" → "<s8>baz"
-	public static func promoteEscapedTabsInEncodedLine(_ line: String, spacesTabStop: Int = 4, enabled: Bool = true) -> String {
+	static func promoteEscapedTabsInEncodedLine(_ line: String, spacesTabStop: Int = 4, enabled: Bool = true) -> String {
 		guard enabled else { return line }
 		guard
 			let match = encodedIndentRegex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line))
@@ -1027,7 +1027,7 @@ public extension String {
 	}
 
 	/// Vectorized promotion over a block of encoded lines (idempotent).
-	public static func promoteEscapedTabsInEncodedLines(_ lines: [String], spacesTabStop: Int = 4, enabled: Bool = true) -> [String] {
+	static func promoteEscapedTabsInEncodedLines(_ lines: [String], spacesTabStop: Int = 4, enabled: Bool = true) -> [String] {
 		guard enabled else { return lines }
 		return lines.map { promoteEscapedTabsInEncodedLine($0, spacesTabStop: spacesTabStop, enabled: enabled) }
 	}
@@ -1039,7 +1039,7 @@ public extension String {
 	]
 
 	/// Returns false for TeX/LaTeX paths (and for strong LaTeX markers in content).
-	public static func shouldPromoteLeadingEscapedTabs(
+	static func shouldPromoteLeadingEscapedTabs(
 		path: String,
 		searchRaw: String? = nil,
 		replaceRaw: String? = nil
@@ -1062,7 +1062,7 @@ public extension String {
 
 	/// Scan for encoded lines whose *content* still begins with a literal "\t" or "\u0009".
 	/// Useful for diagnostics/logging. Returns zero-based indices.
-	public static func findLinesWithLeadingEscapedTabs(_ lines: [String]) -> [Int] {
+	static func findLinesWithLeadingEscapedTabs(_ lines: [String]) -> [Int] {
 		var bad: [Int] = []
 		for (i, line) in lines.enumerated() {
 			guard
@@ -1080,7 +1080,7 @@ public extension String {
 	/// Returns a substring starting at `offset` (character-based) and,
 	/// if `length` is supplied, spanning at most that many characters.
 	/// All indices are clipped safely – never crashes on out-of-range values.
-	public func slice(from offset: Int = 0, length: Int? = nil) -> String {
+	func slice(from offset: Int = 0, length: Int? = nil) -> String {
 		guard !isEmpty else { return "" }
 		let safeStart = Swift.max(0, offset)
 		guard safeStart < count else { return "" }
