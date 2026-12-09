@@ -124,45 +124,61 @@ public class IndentCorrectionUtility {
 		let searchCache  = IndentCache(sanitizedSearch)
 		let snippetCache = IndentCache(sanitizedSnippet)
 		
-		// 2) Pre-check: if snippet is already aligned, return it unchanged (idempotent).
-		if snippetAlreadyAligned(snippet: snippetCache, oldBlock: oldCache, baseIndentUnit: effectiveUnit) {
-			return sanitizedSnippet
-		}
-		
-		// 3) Attempt to derive a transform from oldBlock vs. searchBlock.
-		if let transformed = attemptSearchBlockDerivedReIndent(
-			oldCache: oldCache,
-			searchCache: searchCache,
-			snippetCache: snippetCache,
-			indentUnit: effectiveUnit
-		) {
-			// 3a) Post-check: measure if we actually improved alignment against the original sanitized snippet.
-			let beforeScore = measureAlignment(snippet: snippetCache, oldBlock: oldCache)
-			let afterScore  = measureAlignment(snippet: IndentCache(transformed), oldBlock: oldCache)
-			if afterScore > beforeScore {
+		// 2-4) Re-indent to a fixed point. Each round derives a transform from oldBlock vs.
+		//      searchBlock and keeps it only if it STRICTLY improves alignment with oldBlock and
+		//      does not collapse multi-level indentation. Rounds stop when the snippet is already
+		//      aligned or no transform improves it, so the result is a snippet the next call
+		//      leaves alone: correct(correct(x)) == correct(x).
+		//
+		//      A single round is not enough for idempotence: the transform is derived from
+		//      oldBlock vs. searchBlock, not from the snippet, so a snippet that one shift left
+		//      short of oldBlock (e.g. whitespace leaked after its tag) would be shifted again
+		//      by the next call. Strict improvement also matters: a transform that scores the
+		//      same as its input would otherwise be applied on every call.
+		var current = sanitizedSnippet
+		var currentCache = snippetCache
+		for _ in 0..<maxCorrectionRounds {
+			// Pre-check: if snippet is already aligned, stop here.
+			if snippetAlreadyAligned(snippet: currentCache, oldBlock: oldCache, baseIndentUnit: effectiveUnit) {
+				break
+			}
+			guard let transformed = attemptSearchBlockDerivedReIndent(
+				oldCache: oldCache,
+				searchCache: searchCache,
+				snippetCache: currentCache,
+				indentUnit: effectiveUnit
+			) else {
 				if shouldLogIndentDebug() {
-					print("[IndentCorrection] Final transform made alignment worse (\(beforeScore)->\(afterScore)). Reverting to original snippet.")
+					print("[IndentCorrection] No transform found; keeping current snippet lines.")
 				}
+				break
 			}
-			else if String.snippetCollapsedMultiLevels(
-				original: sanitizedSnippet, transformed: transformed
-			) {
+			let transformedCache = IndentCache(transformed)
+			// Post-check: keep the transform only if it strictly improves alignment.
+			let beforeScore = measureAlignment(snippet: currentCache, oldBlock: oldCache)
+			let afterScore  = measureAlignment(snippet: transformedCache, oldBlock: oldCache)
+			if !(afterScore < beforeScore) {
 				if shouldLogIndentDebug() {
-					print("[IndentCorrection] We collapsed multi-level indentation. Reverting to original snippet.")
+					print("[IndentCorrection] Transform did not improve alignment (\(beforeScore)->\(afterScore)). Keeping current snippet lines.")
 				}
+				break
 			}
-			else {
-				// ✅ Return the improved transform.
-				return transformed
+			if String.snippetCollapsedMultiLevels(original: current, transformed: transformed) {
+				if shouldLogIndentDebug() {
+					print("[IndentCorrection] We collapsed multi-level indentation. Keeping current snippet lines.")
+				}
+				break
 			}
+			current = transformed
+			currentCache = transformedCache
 		}
-		
-		// 4) Fallback => Just return the sanitized unified snippet (no shifting).
-		if shouldLogIndentDebug() {
-			print("[IndentCorrection] Transform either failed or was discarded; falling back to original snippet lines.")
-		}
-		return sanitizedSnippet
+		return current
 	}
+	
+	/// Upper bound on re-indent rounds. Each kept round strictly lowers a non-negative score
+	/// with a fixed denominator, so the loop ends on its own; the bound only guards against a
+	/// pathological input. In practice one or two rounds run.
+	private static let maxCorrectionRounds = 16
 	
 	// MARK: - Unify Indentation Styles
 	
