@@ -924,12 +924,18 @@ public extension String {
 	///
 	/// This keeps the algorithm deterministic while avoiding the cost of
 	/// `NSRegularExpression` – it's a straightforward linear scan.
+	///
+	/// The C scan reads the string's UTF-8 in place and writes straight into the
+	/// new string's storage: no C string, no intermediate allocation, and no
+	/// second length/copy pass. Being length-based, it keeps embedded NUL bytes.
 	@inline(__always)
 	func condensingWhitespace() -> String {
-		return self.withCString { ptr in
-			guard let raw = repo_condense_whitespace(ptr) else { return self }
-			defer { free(raw) }
-			return String(cString: raw)
+		var source = self
+		return source.withUTF8 { src in
+			String(unsafeUninitializedCapacity: src.count) { dst in
+				guard let srcBase = src.baseAddress, let dstBase = dst.baseAddress else { return 0 }
+				return repo_condense_whitespace_into(srcBase, src.count, dstBase)
+			}
 		}
 	}
 	

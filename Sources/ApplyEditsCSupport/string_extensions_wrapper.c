@@ -245,50 +245,75 @@ char* repo_decode_html_entities(const char *html) {
 /* MARK: - Whitespace Condensing */
 
 /**
+ * Condenses every whitespace run in `len` bytes to a single space, writing
+ * into `dst` (at least `len` bytes). One pass, no allocation, no terminator.
+ *
+ * Whitespace is tested explicitly rather than with isspace(): isspace() is a
+ * locale lookup per byte, and under a UTF-8 locale it can classify the 0xA0
+ * and 0x85 continuation bytes of multi-byte characters as space. The set
+ * below is exactly isspace() in the C locale.
+ */
+size_t repo_condense_whitespace_into(const uint8_t *restrict src, size_t len, uint8_t *restrict dst) {
+    size_t out = 0;
+    size_t i = 0;
+
+    while (i < len) {
+        /* Copy the run of ordinary bytes up to the next possible whitespace. */
+        uint8_t c = src[i];
+        while (c > ' ' && c != 0xC2) {
+            dst[out++] = c;
+            if (++i == len) return out;
+            c = src[i];
+        }
+
+        bool is_whitespace = false;
+        if (c == ' ' || (c >= '\t' && c <= '\r')) {
+            is_whitespace = true;
+            i++;
+        } else if (c == 0xC2 && i + 1 < len && src[i + 1] == 0xA0) {
+            /* UTF-8 encoded NBSP: consume both bytes */
+            is_whitespace = true;
+            i += 2;
+        }
+
+        if (!is_whitespace) {
+            /* A control byte below space, or 0xC2 that does not start an NBSP. */
+            dst[out++] = c;
+            i++;
+            continue;
+        }
+
+        /* Emit one space for the whole whitespace run. */
+        dst[out++] = ' ';
+        while (i < len) {
+            c = src[i];
+            if (c == ' ' || (c >= '\t' && c <= '\r')) {
+                i++;
+            } else if (c == 0xC2 && i + 1 < len && src[i + 1] == 0xA0) {
+                i += 2;
+            } else {
+                break;
+            }
+        }
+    }
+
+    return out;
+}
+
+/**
  * Condenses all whitespace runs to single spaces
  * Returns dynamically allocated string that must be freed by caller
  */
 char* repo_condense_whitespace(const char *str) {
     if (!str) return NULL;
-    
+
     size_t len = strlen(str);
     char *result = malloc(len + 1);
     if (!result) return NULL;
-    
-    size_t out_idx = 0;
-    bool was_whitespace = false;
-    const unsigned char *p = (const unsigned char *)str;
-    
-    while (*p) {
-        bool is_whitespace = false;
-        
-        /* Check for regular whitespace */
-        if (isspace(*p)) {
-            is_whitespace = true;
-        }
-        /* Check for UTF-8 encoded NBSP (0xC2 0xA0) */
-        else if (*p == 0xC2 && *(p + 1) == 0xA0) {
-            is_whitespace = true;
-            p++; /* Skip the second byte */
-        }
-        
-        if (is_whitespace) {
-            if (!was_whitespace) {
-                result[out_idx++] = ' ';
-                was_whitespace = true;
-            }
-        } else {
-            result[out_idx++] = *p;
-            was_whitespace = false;
-        }
-        p++;
-    }
-    
-    result[out_idx] = '\0';
-    
-    /* Shrink to actual size */
-    char *final = realloc(result, out_idx + 1);
-    return final ? final : result;
+
+    size_t out = repo_condense_whitespace_into((const uint8_t *)str, len, (uint8_t *)result);
+    result[out] = '\0';
+    return result;
 }
 
 /* MARK: - FNV-1a Hash */

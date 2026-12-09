@@ -58,6 +58,14 @@ char* repo_decode_html_entities(const char *html);
  */
 char* repo_condense_whitespace(const char *str);
 
+/* Condenses every run of whitespace in the `len` bytes at `src` to one space
+ * (U+0020) and writes the result to `dst`, which must hold at least `len`
+ * bytes. Whitespace is space, \t, \n, \v, \f, \r (the C locale's isspace,
+ * independent of the current locale) and UTF-8 NBSP (0xC2 0xA0). Embedded NUL
+ * bytes are content. Writes no terminator; returns the number of bytes written.
+ */
+size_t repo_condense_whitespace_into(const uint8_t *restrict src, size_t len, uint8_t *restrict dst);
+
 /* 64-bit FNV-1a hash function */
 uint64_t repo_fnv1a64(const char *str);
 
