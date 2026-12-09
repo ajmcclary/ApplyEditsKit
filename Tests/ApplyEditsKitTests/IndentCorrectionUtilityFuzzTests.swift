@@ -14,9 +14,9 @@ import XCTest
 //   (`unifiedSpaceIndent` / `unifiedTabIndent`), not on raw tag counts: a raw
 //   `<t2>` in a space file counts 2 where the corrector sees 8, and whitespace
 //   leaked after a tag is indentation too.
-// - The MAD outlier suite is not ported. It asserts strict improvement on every
-//   case, but its search blocks are clamped at column 0, which erases the shift
-//   in some cases; for several of them no uniform shift improves alignment at all.
+//
+// The MAD outlier suite followed on 2026-12-09 with its generator fixed (the
+// corrector is unchanged); the reasons are at the suite.
 
 final class IndentCorrectionUtilityFuzzTests: XCTestCase {
 
@@ -139,7 +139,9 @@ final class IndentCorrectionUtilityFuzzTests: XCTestCase {
 	}
 
 	/// Generate a random **space-based** oldBlock with 2- or 4-space units and a smooth-ish shape.
-	private func genSpaceOldBlock(caseId: Int, rng: inout LCG) -> GeneratedBlock {
+	/// `liftUnits` raises every level by that many units, so a search block
+	/// derived from it can shift down that far without reaching column 0.
+	private func genSpaceOldBlock(caseId: Int, rng: inout LCG, liftUnits: Int = 0) -> GeneratedBlock {
 		let n = randi(&rng, 12...40)
 		let unit = chance(&rng, 1, 3) ? 2 : 4  // Prefer 4 but include 2-space styles
 		let maxLevel = randi(&rng, 3...8)      // logical levels (not spaces)
@@ -151,7 +153,7 @@ final class IndentCorrectionUtilityFuzzTests: XCTestCase {
 			// Random walk with clamping
 			let step = randi(&rng, [-1, 0, 1])
 			level = min(max(level + step, 0), maxLevel)
-			levels.append(level * unit) // convert to spaces
+			levels.append((level + liftUnits) * unit) // convert to spaces
 		}
 
 		let lines = (0..<n).map { i in
@@ -339,6 +341,47 @@ final class IndentCorrectionUtilityFuzzTests: XCTestCase {
 				oldBlock: old.lines, searchBlock: search, newSnippet: result
 			)
 			XCTAssertEqual(again, result, "Correction should be idempotent.")
+		}
+	}
+
+	// MARK: - Fuzz: Outlier robustness (MAD filtering)
+
+	// The generator differs from the original Ready Room copy so that "always
+	// improves" can hold:
+	// - The old block is lifted by the largest downward shift a search line can
+	//   get (delta plus noise), so no search line is clamped at column 0.
+	//   Clamping erased the shift on the low lines, so the search block no longer
+	//   encoded the delta the test claimed it did (28 of the original 35 failures).
+	// - The uniform shift is at least 4 spaces. A 1-unit shift in a 2-space file
+	//   is 2 spaces, no larger than the whitespace makeSnippet leaks after a tag,
+	//   and the corrector deliberately treats a median shift within half an indent
+	//   unit as no shift (the other 7).
+	func testFuzz_OutliersRobustness_MADFiltering() {
+		var rng = LCG(state: 0xFEEDFACECAFEBABE)
+		let cases = 80
+		let maxDeltaUnits = 3
+		let noiseMagnitudeUnits = 5
+
+		for caseId in 0..<cases {
+			let old = genSpaceOldBlock(caseId: 9000 + caseId, rng: &rng,
+			                           liftUnits: maxDeltaUnits + noiseMagnitudeUnits)
+			// Strong uniform delta that should be discovered: at least 4 spaces
+			// (2 units in a 2-space file, 1 in a 4-space file).
+			let minDeltaUnits = (4 + old.unit - 1) / old.unit
+			let deltaUnits = randi(&rng, minDeltaUnits...maxDeltaUnits) // positive shift (old - search = +)
+			// Inject a few extreme outliers
+			let search = makeSearchBlock(from: old, rng: &rng, uniformDeltaUnits: deltaUnits,
+			                             noiseProbability: 15, noiseMagnitudeUnits: noiseMagnitudeUnits)
+			let snippet = makeSnippet(from: search, fileType: old.type, fileUnit: old.unit, rng: &rng)
+
+			let before = sumAbsDiffs(vs: old.lines, unifiedIndents: snippet.map(unifiedSpaceIndent))
+			let result = IndentCorrectionUtility.reIndentUsingSearchBlock(
+				oldBlock: old.lines, searchBlock: search, newSnippet: snippet
+			)
+			let after = sumAbsDiffs(vs: old.lines, lines: result)
+
+			// With a strong coherent signal, alignment should improve despite outliers.
+			XCTAssertLessThan(after, before, "Alignment should improve with outliers present (case \(caseId)).")
 		}
 	}
 
