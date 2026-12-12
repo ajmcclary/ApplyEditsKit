@@ -455,6 +455,22 @@ extension ApplyEditsMatchingAndFidelityTests {
 		XCTAssertEqual(result.updatedText, "a")
 	}
 
+	func testAdjacentLenientDeletionsAtEOFUseTheSurvivingLinesEnding() async throws {
+		for (kept, first, second) in [("KEEP", "\n", "\r\n"), ("café", "\n", "\r\n"), ("KEEP", "\r\n", "\n")] {
+			let input = kept + first + "  drop" + second + "  drop"
+			let result = try await single("    drop", "", replaceAll: true, in: input)
+			XCTAssertEqual(Array(result.updatedText.utf8), Array(kept.utf8))
+
+			let outcome = try TextEditApplier.apply(search: "    drop", replace: "", replaceAll: true, to: input, path: "file.txt")
+			let split = input.utf8.count - "  drop".utf8.count
+			XCTAssertEqual(outcome.regions, [
+				.init(start: kept.utf8.count, oldLength: split - kept.utf8.count, newLength: 0),
+				.init(start: split, oldLength: input.utf8.count - split, newLength: 0)
+			])
+			XCTAssertEqual(TextEditApplier.shift(input.utf8.count, by: outcome.regions), kept.utf8.count)
+		}
+	}
+
 	func testLenientDeletionInTheMiddleRemovesWholeLines() async throws {
 		let result = try await single("\tb", "", path: "f.txt", in: "a\r\nb\r\nc\r\n")
 		XCTAssertEqual(result.updatedText, "a\r\nc\r\n")

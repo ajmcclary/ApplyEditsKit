@@ -276,14 +276,27 @@ struct TextEditApplier {
 			return style
 		}
 
+		// When an unterminated suffix disappears, its first deletion owns
+		// the last surviving line's ending. Later deletions already own the
+		// endings between blocks, which can have different byte lengths.
+		var trailingDeletionStart = fileLines.count
+		if replaceLines.isEmpty, fileLines.last?.ending.isEmpty == true {
+			for start in chosen.reversed() {
+				guard start + blockLength == trailingDeletionStart else { break }
+				trailingDeletionStart = start
+			}
+		}
+
 		var output = ""
 		output.reserveCapacity(text.utf8.count + replace.utf8.count * chosen.count)
 		var regions: [Region] = []
 		var nextLine = 0
 		for start in chosen {
-			for entry in fileLines[nextLine..<start] {
-				output += entry.line
-				output += entry.ending
+			for index in nextLine..<start {
+				output += fileLines[index].line
+				if index + 1 != trailingDeletionStart {
+					output += fileLines[index].ending
+				}
 			}
 			let end = start + blockLength
 			let matched = fileLines[start..<end].map(\.line)
@@ -300,11 +313,8 @@ struct TextEditApplier {
 			let replacement: String
 			if lines.isEmpty {
 				replacement = ""
-				// Deleting the file's last lines: the line before them becomes
-				// the last line and must not gain a final ending it never had.
-				if end == fileLines.count, fileLines[end - 1].ending.isEmpty, start > 0 {
+				if start == trailingDeletionStart, start > 0 {
 					let previousEnding = fileLines[start - 1].ending
-					output = String(decoding: output.utf8.dropLast(previousEnding.utf8.count), as: UTF8.self)
 					regionStart -= previousEnding.utf8.count
 					oldLength += previousEnding.utf8.count
 				}
