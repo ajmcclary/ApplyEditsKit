@@ -131,7 +131,9 @@ public struct ApplyEditsService {
 		options: ApplyEditsExecutionOptions
 	) -> ApplyEditsResult {
 		let newLines = String.splitContentPreservingLineEndings(text).0
+		// Zero-based start lines, like the chunks of every other edit.
 		let diffChunks = UnifiedDiffGenerator.diffChunks(oldLines: [], newLines: newLines)
+			.map { DiffChunk(lines: $0.lines, startLine: 0) }
 		let stats: ApplyEditsStats? = diffChunks.isEmpty
 			? nil
 			: {
@@ -145,7 +147,7 @@ public struct ApplyEditsService {
 			unifiedDiff = UnifiedDiffGenerator.buildFromEditChunks(
 				filePath: path,
 				chunks: decodedChunks,
-				startLineBase: .oneBased
+				startLineBase: .zeroBased
 			)
 		} else {
 			unifiedDiff = nil

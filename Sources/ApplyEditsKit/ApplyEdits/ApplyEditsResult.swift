@@ -121,7 +121,7 @@ public extension ApplyEditsResult {
 		return UnifiedDiffGenerator.buildFromEditChunks(
 			filePath: filePath,
 			chunks: decodedChunks,
-			startLineBase: .oneBased
+			startLineBase: .zeroBased
 		)
 	}
 }

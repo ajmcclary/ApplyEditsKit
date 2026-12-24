@@ -455,7 +455,7 @@ public struct ApplyEditsEngine {
 		return UnifiedDiffGenerator.buildFromEditChunks(
 			filePath: path,
 			chunks: decodedFallbackChunks,
-			startLineBase: .oneBased
+			startLineBase: .zeroBased
 		)
 	}
 }
