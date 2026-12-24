@@ -131,6 +131,72 @@ do {
 Without a host, `try await ApplyEditsEngine.default.apply(request: request, to: text)` returns the
 same `ApplyEditsResult` for a string you already hold.
 
+### Files on disk, ambiguous searches and partial batches
+
+A single edit whose search is missing or ambiguous throws, and nothing is written. In a batch the
+same problem fails only that operation: `run(_:)` writes the others and returns `.partial`. Use
+`prepare(_:)` to decide before anything is written.
+
+```swift
+import ApplyEditsKit
+import Foundation
+
+// Paths are relative to `root`. A real host should also refuse paths that leave it.
+struct DirectoryHost: FileEditHost {
+    let root: URL
+
+    func fileExists(path: String) async -> Bool {
+        FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path)
+    }
+    func readText(path: String) async throws -> String {
+        let data = try Data(contentsOf: root.appendingPathComponent(path))
+        // Fails on invalid UTF-8 instead of repairing it, and keeps a byte order mark.
+        guard let text = String(validating: data, as: UTF8.self) else {
+            throw CocoaError(.fileReadInapplicableStringEncoding)
+        }
+        return text
+    }
+    func writeText(path: String, content: String, overwrite: Bool) async throws {
+        try Data(content.utf8).write(
+            to: root.appendingPathComponent(path),
+            options: overwrite ? .atomic : .withoutOverwriting)
+    }
+}
+
+let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+defer { try? FileManager.default.removeItem(at: root) }
+let menu = "café ☕️\r\nprice: 3\r\ncafé ☕️\r\nprice: 3\r\ntotal: 6\r\n"
+try Data(menu.utf8).write(to: root.appendingPathComponent("menu.txt"))
+
+let service = ApplyEditsService(engine: .default, host: DirectoryHost(root: root))
+let edited = try await service.run(ApplyEditsRequest(
+    path: "menu.txt",
+    mode: .single(search: "total: 6", replace: "total: 7", replaceAll: false),
+    verbose: false))
+print(edited.status, edited.editsApplied)                       // success 1
+
+let prepared = try await service.prepare(ApplyEditsRequest(
+    path: "menu.txt",
+    mode: .batch([
+        // Occurs twice, so it is refused. (It is found although the file uses CRLF.)
+        ApplyEditsOperation(search: "café ☕️\nprice: 3", replace: "café ☕️\nprice: 4", replaceAll: false),
+        ApplyEditsOperation(search: "total: 7", replace: "total: 8", replaceAll: false)
+    ]),
+    verbose: false))
+print(prepared.result.status, prepared.result.editsApplied)     // partial 1
+for outcome in prepared.result.outcomes ?? [] where outcome.status == "failed" {
+    print(outcome.index, outcome.error ?? "")                   // 0 Search block matches multiple …
+}
+
+// Stop here for all-or-nothing. Committing writes the operation that applied:
+// only "total: 7" becomes "total: 8", and every CRLF is kept.
+_ = try await service.commit(prepared)
+```
+
+Text outside a match keeps its bytes. A literal match inserts the replacement as given, so a
+multi-line replacement written with `\n` adds `\n` line endings even to a CRLF file.
+
 ## Requirements
 
 - Swift tools version 6.0, Swift 6 language mode with strict concurrency.

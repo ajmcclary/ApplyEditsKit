@@ -1,10 +1,14 @@
 import Foundation
 
-/// One-line verdict for every edit attempt (multi-edit only)
+/// Whether one operation of a batch applied.
 public struct EditOutcome: Codable, Equatable, Sendable {
-	public let index : Int              // position in the `edits` array (0 for single-edit)
-	public let status: String           // "success" | "failed"
-	public let error : String?          // present when status == "failed"
+	/// Zero-based position in the request's operations.
+	public let index : Int
+	/// `"success"` or `"failed"`.
+	public let status: String
+	/// Why the operation failed, for a person or a model to read; `nil` on
+	/// success. The wording is not stable.
+	public let error : String?
 	
 	public init(index: Int, status: String, error: String?) {
 		self.index = index
