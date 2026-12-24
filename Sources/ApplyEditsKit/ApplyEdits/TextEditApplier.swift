@@ -7,9 +7,8 @@ import Foundation
 /// Matching, in order:
 /// 1. **Literal.** The search text occurs verbatim. Exactly one occurrence is
 ///    required unless `replaceAll` is set (or a batch cursor picks one).
-///    A match never splits a CRLF pair: a search starting with `\n` that
-///    lands on a pair takes the whole pair, and an occurrence ending
-///    between `\r` and `\n` does not count.
+///    An occurrence that starts or ends inside a CRLF pair does not count,
+///    so an edit never leaves half a pair behind.
 /// 2. **Indentation-lenient.** The search lines equal a run of whole file
 ///    lines once leading indentation and trailing spaces/tabs are dropped;
 ///    everything in between, inner whitespace included, must agree exactly.
@@ -25,9 +24,7 @@ import Foundation
 /// stale or hallucinated search block must fail rather than land on the most
 /// similar region. The result is a pure function of the inputs.
 ///
-/// Bytes: a literal match splices the replacement verbatim, except that one
-/// extended to a whole CRLF pair writes the replacement's line feeds as CRLF.
-/// A lenient match
+/// Bytes: a literal match splices the replacement verbatim. A lenient match
 /// replaces whole lines; untouched lines keep their own bytes and endings,
 /// the replacement keeps its own bytes when the search's indentation agrees
 /// with the file, and otherwise only its leading whitespace is re-based by
@@ -110,30 +107,31 @@ struct TextEditApplier {
 
 	// MARK: - Literal
 
-	private static func applyLiteral(
+	/// `nil` when there is no literal match; throws when it is ambiguous.
+	static func applyLiteral(
 		search: String,
 		replace: String,
 		replaceAll: Bool,
 		to text: String,
 		cursor: Int?
 	) throws -> Outcome? {
-		let matches = text.ranges(of: search)
+		// Whether Foundation itself skips these varies by API and platform.
+		let matches = text.ranges(of: search).filter {
+			!splitsCRLF(at: $0.lowerBound, in: text) && !splitsCRLF(at: $0.upperBound, in: text)
+		}
 		guard !matches.isEmpty else { return nil }
 
-		var offsets: [(start: Int, end: Int, startsInCRLF: Bool)] = []
+		var offsets: [(start: Int, end: Int)] = []
 		offsets.reserveCapacity(matches.count)
 		var lastIndex = text.startIndex
 		var lastOffset = 0
 		for range in matches {
 			let start = lastOffset + text.utf8.distance(from: lastIndex, to: range.lowerBound)
 			let end = start + text.utf8.distance(from: range.lowerBound, to: range.upperBound)
+			offsets.append((start, end))
 			lastIndex = range.upperBound
 			lastOffset = end
-			if splitsCRLF(at: range.upperBound, in: text) { continue }
-			let startsInCRLF = splitsCRLF(at: range.lowerBound, in: text)
-			offsets.append((startsInCRLF ? start - 1 : start, end, startsInCRLF))
 		}
-		guard !offsets.isEmpty else { return nil }
 
 		let chosen: [Int]
 		if replaceAll {
@@ -151,15 +149,13 @@ struct TextEditApplier {
 		}
 
 		let bytes = Array(text.utf8)
-		let verbatimBytes = Array(replace.utf8)
-		let crlfBytes = offsets.contains(where: \.startsInCRLF) ? withCRLFLineFeeds(verbatimBytes) : verbatimBytes
+		let replaceBytes = Array(replace.utf8)
 		var output: [UInt8] = []
-		output.reserveCapacity(bytes.count + chosen.count * max(0, crlfBytes.count - search.utf8.count))
+		output.reserveCapacity(bytes.count + chosen.count * max(0, replaceBytes.count - search.utf8.count))
 		var regions: [Region] = []
 		var position = 0
 		for index in chosen {
 			let match = offsets[index]
-			let replaceBytes = match.startsInCRLF ? crlfBytes : verbatimBytes
 			output.append(contentsOf: bytes[position..<match.start])
 			output.append(contentsOf: replaceBytes)
 			regions.append(Region(start: match.start, oldLength: match.end - match.start, newLength: replaceBytes.count))
@@ -170,23 +166,10 @@ struct TextEditApplier {
 	}
 
 	/// Whether `index` lies between the `\r` and the `\n` of a CRLF pair.
-	static func splitsCRLF(at index: String.Index, in text: String) -> Bool {
+	private static func splitsCRLF(at index: String.Index, in text: String) -> Bool {
 		let bytes = text.utf8
 		guard index > bytes.startIndex, index < bytes.endIndex else { return false }
 		return bytes[index] == UInt8(ascii: "\n") && bytes[bytes.index(before: index)] == UInt8(ascii: "\r")
-	}
-
-	/// `bytes` with every `\n` that is not already part of a CRLF pair made one.
-	private static func withCRLFLineFeeds(_ bytes: [UInt8]) -> [UInt8] {
-		var output: [UInt8] = []
-		output.reserveCapacity(bytes.count)
-		for byte in bytes {
-			if byte == UInt8(ascii: "\n"), output.last != UInt8(ascii: "\r") {
-				output.append(UInt8(ascii: "\r"))
-			}
-			output.append(byte)
-		}
-		return output
 	}
 
 	private static func lineNumber(ofUTF8Offset offset: Int, in text: String) -> Int {

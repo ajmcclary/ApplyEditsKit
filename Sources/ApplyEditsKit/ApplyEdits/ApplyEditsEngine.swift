@@ -319,23 +319,18 @@ public struct ApplyEditsEngine {
 			// left to the sequential path, which reports it.
 			guard !resolved.usedFallback else { return nil }
 			let edit = rawEdit
-			let matches = newText.ranges(of: edit.search)
-			// So is one whose match would split a CRLF pair.
-			guard !matches.contains(where: {
-				TextEditApplier.splitsCRLF(at: $0.lowerBound, in: newText)
-					|| TextEditApplier.splitsCRLF(at: $0.upperBound, in: newText)
-			}) else { return nil }
-			if edit.replaceAll {
-				guard !matches.isEmpty else { return nil }
-				newText = newText.replacingOccurrences(of: edit.search, with: edit.replace)
-				outcomes.append(EditOutcome(index: idx, status: "success", error: nil))
-				appliedCount += 1
-			} else {
-				guard matches.count == 1 else { return nil }
-				newText.replaceSubrange(matches[0], with: edit.replace)
-				outcomes.append(EditOutcome(index: idx, status: "success", error: nil))
-				appliedCount += 1
-			}
+			// The matcher single edits use, so both agree on what matches.
+			// Missing or ambiguous: the sequential path decides and reports.
+			guard let outcome = try? TextEditApplier.applyLiteral(
+				search: edit.search,
+				replace: edit.replace,
+				replaceAll: edit.replaceAll,
+				to: newText,
+				cursor: nil
+			) else { return nil }
+			newText = outcome.text
+			outcomes.append(EditOutcome(index: idx, status: "success", error: nil))
+			appliedCount += 1
 		}
 
 		let chunks = EditFlowPerf.measure(

@@ -802,56 +802,39 @@ extension ApplyEditsMatchingAndFidelityTests {
 		XCTAssertEqual(Array(many.updatedText.utf8), Array(expected.utf8), "batch: \(many.updatedText.debugDescription)", file: file, line: line)
 	}
 
-	func testNewlineSearchTakesTheWholeCRLFPair() async throws {
-		try await assertEdit("\n", "X", in: "a\r\nb", gives: "aXb")
-		try await assertEdit("\n", "", replaceAll: true, in: "é\r\nb\r\n", gives: "éb")
-		try await assertEdit("\n", "\n\n", in: "a\r\nb", gives: "a\r\n\r\nb")
-		try await assertEdit("\n", "\r\n-\n", in: "a\r\nb", gives: "a\r\n-\r\nb")
-		try await assertEdit("\nb", "X", in: "a\r\nb\r\n", gives: "aX\r\n")
-		try await assertEdit("\nb", "\nc", in: "a\r\nb\r\n", gives: "a\r\nc\r\n")
-		try await assertEdit("\\n", "X", in: "a\r\nb", gives: "aXb")
+	func testReplaceAllOfNewlinesInAMixedFileLeavesCRLFPairsWhole() async throws {
+		try await assertEdit("\n", "X", replaceAll: true, in: "a\nb\r\nc\rd", gives: "aXb\r\nc\rd")
+		try await assertEdit("\r", "X", replaceAll: true, in: "a\nb\r\nc\rd", gives: "a\nb\r\ncXd")
+		try await assertEdit("\n", "X", in: "é\nb\r\nc", gives: "éXb\r\nc")
 	}
 
-	func testNewlineSearchInAnLFFileIsVerbatim() async throws {
+	func testSearchThatOnlyMatchesInsideCRLFPairsIsNotFound() async throws {
+		let original = "é\r\nb\r\n"
+		for search in ["\n", "\r", "\nb"] {
+			for replaceAll in [false, true] {
+				await XCTAssertThrowsErrorAsync(try await self.single(search, "X", replaceAll: replaceAll, in: original)) { error in
+					guard case ApplyEditsError.invalidParams(let message) = error else {
+						return XCTFail("Expected invalidParams, got \(error)")
+					}
+					XCTAssertTrue(message.contains("not found"), message)
+				}
+				let result = try await batch([ApplyEditsOperation(search: search, replace: "X", replaceAll: replaceAll)], in: original)
+				XCTAssertEqual(result.status, .failed, search.debugDescription)
+				XCTAssertEqual(Array(result.updatedText.utf8), Array(original.utf8), search.debugDescription)
+			}
+		}
+	}
+
+	func testSearchForWholeLineEndingsIsVerbatim() async throws {
+		try await assertEdit("\r\n", "X", in: "a\r\nb", gives: "aXb")
+		try await assertEdit("\r\n", "\n", replaceAll: true, in: "a\r\nb\r\n", gives: "a\nb\n")
 		try await assertEdit("\n", "X", in: "a\nb", gives: "aXb")
 		try await assertEdit("\n", "\n\n", replaceAll: true, in: "a\nb\n", gives: "a\n\nb\n\n")
 		try await assertEdit("\n", "\r\n", replaceAll: true, in: "a\nb\n", gives: "a\r\nb\r\n")
 		try await assertEdit("\nb", "X", in: "a\nb\n", gives: "aX\n")
 	}
 
-	func testNewlineSearchKeepsEachLinesOwnEndingInAMixedFile() async throws {
-		try await assertEdit("\n", "X", replaceAll: true, in: "a\nb\r\nc\rd", gives: "aXbXc\rd")
-		try await assertEdit("\n", "\n-\n", replaceAll: true, in: "a\nb\r\nc", gives: "a\n-\nb\r\n-\r\nc")
-		try await assertEdit("\nc", "\nC", in: "a\nb\r\nc\nd\n", gives: "a\nb\r\nC\nd\n")
-	}
-
-	func testSearchForTheWholePairStaysVerbatim() async throws {
-		try await assertEdit("\r\n", "\n", replaceAll: true, in: "a\r\nb\r\n", gives: "a\nb\n")
-		try await assertEdit("\r", "X", in: "a\rb", gives: "aXb")
-	}
-
-	func testSearchEndingInsideACRLFPairIsNotALiteralMatch() async throws {
-		// As a whole line it still matches, and the line keeps its ending.
+	func testWholeLineSearchEndingInCRKeepsTheLinesCRLF() async throws {
 		try await assertEdit("a\r", "x", in: "a\r\nb\r\n", gives: "x\r\nb\r\n")
-		await assertNotFound("\r", in: "a\r\nb\r\n")
-		let result = try await batch([ApplyEditsOperation(search: "\r", replace: "", replaceAll: true)], in: "a\r\nb\r\n")
-		XCTAssertEqual(result.status, .failed)
-		XCTAssertEqual(Array(result.updatedText.utf8), Array("a\r\nb\r\n".utf8))
-	}
-
-	func testRepeatedNewlineSearchesInABatchTakeSuccessivePairs() async throws {
-		let newline = { ApplyEditsOperation(search: "\n", replace: $0, replaceAll: false) }
-		let result = try await batch([newline("\n\n"), newline("X")], in: "a\r\nb\r\nc")
-		XCTAssertEqual(result.status, .success)
-		XCTAssertEqual(Array(result.updatedText.utf8), Array("a\r\n\r\nbXc".utf8))
-	}
-
-	func testAmbiguousNewlineSearchNamesTheLinesThatEndThere() async {
-		await XCTAssertThrowsErrorAsync(try await self.single("\n", "X", in: "a\r\nb\r\nc")) { error in
-			guard case ApplyEditsError.invalidParams(let message) = error else {
-				return XCTFail("Expected invalidParams, got \(error)")
-			}
-			XCTAssertTrue(message.contains("lines 1, 2"), message)
-		}
 	}
 }
