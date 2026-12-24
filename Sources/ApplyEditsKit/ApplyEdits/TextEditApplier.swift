@@ -7,6 +7,8 @@ import Foundation
 /// Matching, in order:
 /// 1. **Literal.** The search text occurs verbatim. Exactly one occurrence is
 ///    required unless `replaceAll` is set (or a batch cursor picks one).
+///    An occurrence that starts or ends inside a CRLF pair does not count,
+///    so an edit never leaves half a pair behind.
 /// 2. **Indentation-lenient.** The search lines equal a run of whole file
 ///    lines once leading indentation and trailing spaces/tabs are dropped;
 ///    everything in between, inner whitespace included, must agree exactly.
@@ -105,14 +107,18 @@ struct TextEditApplier {
 
 	// MARK: - Literal
 
-	private static func applyLiteral(
+	/// `nil` when there is no literal match; throws when it is ambiguous.
+	static func applyLiteral(
 		search: String,
 		replace: String,
 		replaceAll: Bool,
 		to text: String,
 		cursor: Int?
 	) throws -> Outcome? {
-		let matches = text.ranges(of: search)
+		// Whether Foundation itself skips these varies by API and platform.
+		let matches = text.ranges(of: search).filter {
+			!splitsCRLF(at: $0.lowerBound, in: text) && !splitsCRLF(at: $0.upperBound, in: text)
+		}
 		guard !matches.isEmpty else { return nil }
 
 		var offsets: [(start: Int, end: Int)] = []
@@ -157,6 +163,13 @@ struct TextEditApplier {
 		}
 		output.append(contentsOf: bytes[position...])
 		return Outcome(text: String(decoding: output, as: UTF8.self), regions: regions)
+	}
+
+	/// Whether `index` lies between the `\r` and the `\n` of a CRLF pair.
+	private static func splitsCRLF(at index: String.Index, in text: String) -> Bool {
+		let bytes = text.utf8
+		guard index > bytes.startIndex, index < bytes.endIndex else { return false }
+		return bytes[index] == UInt8(ascii: "\n") && bytes[bytes.index(before: index)] == UInt8(ascii: "\r")
 	}
 
 	private static func lineNumber(ofUTF8Offset offset: Int, in text: String) -> Int {

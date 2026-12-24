@@ -780,3 +780,61 @@ extension ApplyEditsMatchingAndFidelityTests {
 	}
 }
 
+
+// MARK: - A literal match never splits a CRLF pair
+
+extension ApplyEditsMatchingAndFidelityTests {
+	/// Applies the edit as a single edit and as a one-operation batch and
+	/// compares the bytes of both.
+	private func assertEdit(
+		_ search: String,
+		_ replace: String,
+		replaceAll: Bool = false,
+		in text: String,
+		gives expected: String,
+		file: StaticString = #filePath,
+		line: UInt = #line
+	) async throws {
+		let one = try await single(search, replace, replaceAll: replaceAll, path: "f.txt", in: text)
+		XCTAssertEqual(Array(one.updatedText.utf8), Array(expected.utf8), "single: \(one.updatedText.debugDescription)", file: file, line: line)
+		let many = try await batch([ApplyEditsOperation(search: search, replace: replace, replaceAll: replaceAll)], in: text)
+		XCTAssertEqual(many.status, .success, file: file, line: line)
+		XCTAssertEqual(Array(many.updatedText.utf8), Array(expected.utf8), "batch: \(many.updatedText.debugDescription)", file: file, line: line)
+	}
+
+	func testReplaceAllOfNewlinesInAMixedFileLeavesCRLFPairsWhole() async throws {
+		try await assertEdit("\n", "X", replaceAll: true, in: "a\nb\r\nc\rd", gives: "aXb\r\nc\rd")
+		try await assertEdit("\r", "X", replaceAll: true, in: "a\nb\r\nc\rd", gives: "a\nb\r\ncXd")
+		try await assertEdit("\n", "X", in: "é\nb\r\nc", gives: "éXb\r\nc")
+	}
+
+	func testSearchThatOnlyMatchesInsideCRLFPairsIsNotFound() async throws {
+		let original = "é\r\nb\r\n"
+		for search in ["\n", "\r", "\nb"] {
+			for replaceAll in [false, true] {
+				await XCTAssertThrowsErrorAsync(try await self.single(search, "X", replaceAll: replaceAll, in: original)) { error in
+					guard case ApplyEditsError.invalidParams(let message) = error else {
+						return XCTFail("Expected invalidParams, got \(error)")
+					}
+					XCTAssertTrue(message.contains("not found"), message)
+				}
+				let result = try await batch([ApplyEditsOperation(search: search, replace: "X", replaceAll: replaceAll)], in: original)
+				XCTAssertEqual(result.status, .failed, search.debugDescription)
+				XCTAssertEqual(Array(result.updatedText.utf8), Array(original.utf8), search.debugDescription)
+			}
+		}
+	}
+
+	func testSearchForWholeLineEndingsIsVerbatim() async throws {
+		try await assertEdit("\r\n", "X", in: "a\r\nb", gives: "aXb")
+		try await assertEdit("\r\n", "\n", replaceAll: true, in: "a\r\nb\r\n", gives: "a\nb\n")
+		try await assertEdit("\n", "X", in: "a\nb", gives: "aXb")
+		try await assertEdit("\n", "\n\n", replaceAll: true, in: "a\nb\n", gives: "a\n\nb\n\n")
+		try await assertEdit("\n", "\r\n", replaceAll: true, in: "a\nb\n", gives: "a\r\nb\r\n")
+		try await assertEdit("\nb", "X", in: "a\nb\n", gives: "aX\n")
+	}
+
+	func testWholeLineSearchEndingInCRKeepsTheLinesCRLF() async throws {
+		try await assertEdit("a\r", "x", in: "a\r\nb\r\n", gives: "x\r\nb\r\n")
+	}
+}
