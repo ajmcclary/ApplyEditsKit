@@ -1,6 +1,14 @@
 import CryptoKit
 import Foundation
 
+/// Applies an edit to one file read and written through a `FileEditHost`.
+///
+/// Use `run(_:options:)` to edit in one step, or `prepare(_:options:)` followed by
+/// `commit(_:)` to review the result, or to reject a partly applied batch, before
+/// anything is written.
+///
+/// Errors thrown by the host reach the caller unchanged. The service does not
+/// serialize calls: if edits to the same file can overlap, order them yourself.
 public struct ApplyEditsService {
 	public let engine: ApplyEditsEngine
 	public let host: FileEditHost
@@ -12,6 +20,15 @@ public struct ApplyEditsService {
 
 	/// Computes the edit and writes it, refusing if the file changed while
 	/// the edit was being computed. Equivalent to `commit(prepare(request))`.
+	///
+	/// A batch in which only some operations applied **is written** and returns
+	/// `ApplyEditsStatus.partial`. For all-or-nothing, call `prepare` and
+	/// commit only when its result's status is `.success`.
+	///
+	/// - Throws: `ApplyEditsError` if the request does not fit the file,
+	///   `ApplyEditsFileChangedError` if the file changed meanwhile, or the
+	///   host's own error. Nothing was written in the first two cases; after a
+	///   failed `writeText` the file's state is up to the host.
 	public func run(
 		_ request: ApplyEditsRequest,
 		options: ApplyEditsExecutionOptions = .default
@@ -46,7 +63,9 @@ public struct ApplyEditsService {
 	/// computed from: re-reads through the host and throws
 	/// `ApplyEditsFileChangedError` — writing nothing — if the content
 	/// differs, the file was deleted, or (for a create) a file appeared.
-	/// An edit that applied nothing writes nothing.
+	/// An edit that applied nothing writes nothing, and the file is not
+	/// checked. A `.partial` edit is written; inspect `prepared.result.status`
+	/// first if that is not acceptable.
 	///
 	/// The host port has no atomic compare-and-swap, so a change landing
 	/// between this re-read and the write is still possible; the window is
@@ -84,6 +103,15 @@ public struct ApplyEditsService {
 		return result.withFileMetadata(created: created, overwritten: false)
 	}
 
+	/// Computes the edit without writing it and also returns the text it was
+	/// computed from. Use `prepare` instead if the edit may be written later:
+	/// this result cannot be passed to `commit`.
+	///
+	/// - Returns: `exists` and `originalText` describe the file as read;
+	///   `originalText` is `nil` exactly when the file does not exist and the
+	///   request would create it.
+	/// - Throws: `ApplyEditsError` if the request does not fit the file, or the
+	///   host's own error.
 	public func preview(
 		_ request: ApplyEditsRequest,
 		options: ApplyEditsExecutionOptions = .default

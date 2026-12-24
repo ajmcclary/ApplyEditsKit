@@ -1,5 +1,7 @@
 import Foundation
 
+/// Computes edits on text you already hold, without any I/O. Use
+/// `ApplyEditsService` to edit files through a `FileEditHost`.
 public struct ApplyEditsEngine {
 	public let diffEngine: DiffChunkGenerator
 	public let patchApplier: DiffChunkApplier
@@ -15,6 +17,7 @@ public struct ApplyEditsEngine {
 		self.unifiedDiffRenderer = unifiedDiffRenderer
 	}
 
+	/// The built-in matching, applying and rendering.
 	public static var `default`: ApplyEditsEngine {
 		ApplyEditsEngine(
 			diffEngine: DefaultDiffChunkGenerator(),
@@ -23,6 +26,15 @@ public struct ApplyEditsEngine {
 		)
 	}
 
+	/// Applies `request` to `originalText` and returns the complete new text.
+	/// See `ApplyEditsMode` for the matching rules.
+	///
+	/// `request.path` only labels diffs and messages here, and a rewrite ignores
+	/// `onMissing`, since the text is given.
+	///
+	/// - Throws: `ApplyEditsError` when a single edit is not found or ambiguous,
+	///   or a batch is empty. Failed operations of a batch do not throw; they are
+	///   reported in the result.
 	public func apply(
 		request: ApplyEditsRequest,
 		to originalText: String,
