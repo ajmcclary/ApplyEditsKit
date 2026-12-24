@@ -195,9 +195,8 @@ _ = try await service.commit(prepared)
 ```
 
 Text outside a match keeps its bytes. A literal match inserts the replacement as given, so a
-multi-line replacement written with `\n` adds `\n` line endings even to a CRLF file. A search
-that starts with `\n` is the exception: in a CRLF file it takes the whole `\r\n`, and the
-replacement's `\n`s are written as `\r\n`.
+multi-line replacement written with `\n` adds `\n` line endings even to a CRLF file. To edit
+a CRLF line break itself, search for `\r\n`: a lone `\n` does not match half of the pair.
 
 ## Requirements
 

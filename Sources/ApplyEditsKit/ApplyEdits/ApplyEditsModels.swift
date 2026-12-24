@@ -10,9 +10,8 @@ import Foundation
 ///
 /// A literal match inserts the replacement verbatim, **including its line
 /// endings**: a multi-line replacement written with `\n` puts `\n` endings in a
-/// CRLF file. The exception is a search starting with `\n` that lands on a CRLF
-/// pair: it takes the whole pair, and the replacement's line feeds are written
-/// as CRLF. A whole-line match writes the replacement with the file's
+/// CRLF file. It also never matches half of a CRLF pair, so to edit a CRLF line
+/// break itself, search for `\r\n`. A whole-line match writes the replacement with the file's
 /// prevailing ending and may re-indent it to fit. Text outside the match keeps
 /// its bytes either way.
 ///
