@@ -320,6 +320,11 @@ public struct ApplyEditsEngine {
 			guard !resolved.usedFallback else { return nil }
 			let edit = rawEdit
 			let matches = newText.ranges(of: edit.search)
+			// So is one whose match would split a CRLF pair.
+			guard !matches.contains(where: {
+				TextEditApplier.splitsCRLF(at: $0.lowerBound, in: newText)
+					|| TextEditApplier.splitsCRLF(at: $0.upperBound, in: newText)
+			}) else { return nil }
 			if edit.replaceAll {
 				guard !matches.isEmpty else { return nil }
 				newText = newText.replacingOccurrences(of: edit.search, with: edit.replace)
