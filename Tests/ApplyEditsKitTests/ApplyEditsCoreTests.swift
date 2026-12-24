@@ -208,6 +208,8 @@ final class ApplyEditsCoreTests: XCTestCase {
 		let result = try await customEngine.apply(request: request, to: "old\n")
 		let displayDiff = result.unifiedDiffForToolCard(filePath: request.path)
 		XCTAssertNotNil(displayDiff)
+		// Chunk start lines are zero-based: 1 is the second line.
+		XCTAssertTrue(displayDiff?.contains("@@ -2,1 +2,1 @@") == true, displayDiff ?? "nil")
 		XCTAssertFalse(displayDiff?.contains("<t1>") == true)
 		XCTAssertFalse(displayDiff?.contains("<t2>") == true)
 		XCTAssertTrue(displayDiff?.contains("-\told") == true)
@@ -680,5 +682,48 @@ extension ApplyEditsCoreTests {
 
 		XCTAssertNotEqual(result, input)
 		XCTAssertTrue(result.contains("\n"))
+	}
+}
+
+// MARK: - Line numbers of the tool-card diff built from chunks
+
+extension ApplyEditsCoreTests {
+	/// When no other diff was rendered, the one built from the chunks must
+	/// place its hunks where the verbose diff does.
+	func testToolCardDiffBuiltFromChunksHasTheFilesLineNumbers() async throws {
+		let original = (1...9).map { "l\($0)\n" }.joined()
+		let cases: [(name: String, edits: [(search: String, replace: String)], headers: [String])] = [
+			("first line", [("l1", "X")], ["@@ -1,1 +1,1 @@"]),
+			("second line", [("l2", "X")], ["@@ -1,2 +1,2 @@"]),
+			("middle", [("l7", "X")], ["@@ -6,2 +6,2 @@"]),
+			("last line", [("l9", "X")], ["@@ -8,2 +8,2 @@"]),
+			("insertion at the top", [("l1\n", "N\nl1\n")], ["@@ -1,0 +1,1 @@"]),
+			("insertion", [("l7\n", "l7\nN\n")], ["@@ -7,1 +7,2 @@"]),
+			("deletion at the top", [("l1\n", "")], ["@@ -1,1 +1,0 @@"]),
+			("deletion", [("l7\n", "")], ["@@ -6,2 +6,1 @@"]),
+			("two hunks", [("l2\n", "l2\nN\n"), ("l8", "X")], ["@@ -2,1 +2,2 @@", "@@ -6,3 +7,3 @@"])
+		]
+		for testCase in cases {
+			let mode = ApplyEditsMode.batch(testCase.edits.map {
+				ApplyEditsOperation(search: $0.search, replace: $0.replace, replaceAll: false)
+			})
+			let bare = try await engine.apply(request: makeRequest(mode: mode), to: original, options: .delegateSandbox)
+			let diff = try XCTUnwrap(bare.unifiedDiffForToolCard(filePath: "file.swift"), testCase.name)
+			let headers = diff.split(separator: "\n").filter { $0.hasPrefix("@@") }.map(String.init)
+			XCTAssertEqual(headers, testCase.headers, testCase.name)
+
+			let verbose = try await engine.apply(request: makeRequest(mode: mode, verbose: true), to: original)
+			XCTAssertEqual(diff, verbose.unifiedDiff, testCase.name)
+		}
+	}
+
+	func testToolCardDiffBuiltFromChunksOfACreatedFileStartsAtLineOne() async throws {
+		let service = ApplyEditsService(engine: .default, host: InMemoryFileEditHost())
+		let request = makeRequest(path: "new.swift", mode: .rewrite(newText: "a\nb\n", onMissing: .create))
+		let result = try await service.run(request, options: .delegateSandbox)
+		XCTAssertEqual(
+			result.unifiedDiffForToolCard(filePath: request.path),
+			"--- a/new.swift\n+++ b/new.swift\n@@ -1,0 +1,2 @@\n+a\n+b\n"
+		)
 	}
 }
